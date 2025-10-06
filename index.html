@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>SVV VSE — Stock Trainer Final</title>
+
+  <!-- Firebase compat -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+  <!-- Tailwind + axios -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+  <!-- TradingView Widget -->
+  <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+
+  <style>
+    body{font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;margin:0;transition:background .2s,color .2s}
+    .card{background:white;padding:14px;border-radius:10px;box-shadow:0 6px 20px rgba(0,0,0,0.06);margin-bottom:14px;}
+    .dark .card{background:#0b1220;color:#e6eef8}
+    input,select,textarea{outline:none}
+    .search-result{padding:8px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;border-radius:6px}
+    .search-result:hover{background:#eef2ff}
+    .dark .search-result:hover{background:#23303f}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:8px;border:1px solid #e8eef8;text-align:center}
+    .dark th,.dark td{border-color:#223041}
+    #chart{width:100%;height:500px}
+    .small{font-size:.85rem;color:#6b7280}
+    .muted{color:#9aa7c0;font-size:.9rem}
+    .errorBox { padding:8px; border-radius:6px; background:#fff4f4; color:#7a1f1f; margin-top:6px; }
+    .dark .errorBox { background:#3a2123; color:#ffb4b4; }
+  </style>
+</head>
+<body class="light">
+
+<!-- LOGIN / WELCOME -->
+<div id="login-screen" class="p-6 max-w-4xl mx-auto">
+  <h1 class="text-2xl font-bold mb-4">SVV VSE — Stock Trainer</h1>
+
+  <div id="common-card" class="card">
+    <label class="block mb-2 font-medium">Enter common password</label>
+    <input id="commonPassword" type="password" placeholder="Common password" class="w-full border rounded p-2" />
+    <div class="mt-3 flex gap-3 items-center">
+      <button onclick="checkCommon()" class="bg-blue-600 text-white px-4 py-2 rounded">Next</button>
+      <div class="small">You must enter the common password to proceed.</div>
+    </div>
+  </div>
+
+  <div id="auth-card" class="card hidden">
+    <div class="grid md:grid-cols-2 gap-4">
+      <div>
+        <h2 class="font-semibold mb-2">Create account</h2>
+        <input id="signupName" placeholder="Full name" class="w-full border rounded p-2 mb-2" />
+        <input id="signupEmail" placeholder="Email" class="w-full border rounded p-2 mb-2" />
+        <input id="signupPass" type="password" placeholder="Password" class="w-full border rounded p-2 mb-2" />
+        <div class="flex gap-2">
+          <button onclick="signup()" class="bg-green-600 text-white px-4 py-2 rounded">Sign up</button>
+        </div>
+      </div>
+      <div>
+        <h2 class="font-semibold mb-2">Login</h2>
+        <input id="loginEmail" placeholder="Email" class="w-full border rounded p-2 mb-2" />
+        <input id="loginPass" placeholder="Password" type="password" class="w-full border rounded p-2 mb-2" />
+        <div class="flex gap-2 items-center">
+          <button onclick="login()" class="bg-blue-600 text-white px-4 py-2 rounded">Login</button>
+          <button onclick="adminQuick()" class="bg-yellow-500 text-black px-4 py-2 rounded">Admin quick</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app" class="hidden min-h-screen">
+
+  <!-- NAV -->
+  <header class="flex items-center justify-between p-4 bg-blue-800 text-white">
+    <div class="flex items-center gap-4">
+      <div class="font-bold text-lg">SVV VSE</div>
+      <nav class="hidden md:flex gap-2">
+        <button class="px-3 py-1 bg-blue-600 rounded" onclick="showTab('stocks')">Stocks</button>
+        <button class="px-3 py-1 bg-blue-600 rounded" onclick="showTab('holdings')">Holdings</button>
+        <button class="px-3 py-1 bg-blue-600 rounded" onclick="showTab('orders')">Orders</button>
+        <button class="px-3 py-1 bg-blue-600 rounded" onclick="showTab('watchlist')">Watchlist</button>
+        <button class="px-3 py-1 bg-blue-600 rounded" onclick="showTab('admin')">Admin</button>
+      </nav>
+    </div>
+
+    <div class="flex items-center gap-4">
+      <div>Balance: ₹ <span id="uiBalance">0</span></div>
+      <div id="uiUser" class="small"></div>
+      <select id="refreshInterval" class="rounded p-1" onchange="changeInterval()">
+        <option value="1000">1s</option>
+        <option value="2500" selected>2.5s</option>
+        <option value="5000">5s</option>
+      </select>
+      <button id="themeBtn" onclick="toggleTheme()" class="px-3 py-1 rounded bg-gray-200 text-black">Theme</button>
+      <button onclick="logout()" class="px-3 py-1 rounded bg-red-600">Logout</button>
+    </div>
+  </header>
+
+  <main class="p-6 max-w-6xl mx-auto">
+
+    <!-- Stocks tab -->
+    <section id="tab-stocks" class="tab">
+      <div class="card">
+        <div class="grid md:grid-cols-3 gap-4">
+          <div>
+            <label class="block mb-2 font-medium">Search NSE (auto-suggest)</label>
+            <input id="searchInput" oninput="onSearch()" placeholder="Type symbol or company name (e.g. TATAMOTORS, INFY)" class="w-full border rounded p-2" />
+            <div id="searchResults" class="mt-2 max-h-56 overflow-y-auto border rounded p-1"></div>
+          </div>
+
+          <div>
+            <label class="block mb-2 font-medium">Selected</label>
+            <div id="selectedInfo" class="p-3 border rounded min-h-[80px]">No selection</div>
+            <div class="mt-2 flex gap-2">
+              <input id="qtyInput" type="number" placeholder="Qty" class="border rounded p-2 w-28" />
+              <button onclick="buyAction()" class="bg-green-600 text-white px-3 py-2 rounded">Buy</button>
+              <button onclick="sellAction()" class="bg-red-600 text-white px-3 py-2 rounded">Sell all</button>
+              <button onclick="watchAdd()" class="bg-yellow-500 text-black px-3 py-2 rounded">Add watch</button>
+            </div>
+            <div class="mt-2 small">Last price: <span id="lastPrice">—</span></div>
+          </div>
+
+          <div>
+            <label class="block mb-2 font-medium">Chart (TradingView)</label>
+            <div id="chart"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Holdings -->
+    <section id="tab-holdings" class="tab hidden">
+      <div class="card">
+        <h3 class="font-semibold mb-3">Holdings</h3>
+        <div class="overflow-x-auto">
+          <table><thead><tr><th>Stock</th><th>Qty</th><th>Avg Price</th><th>Current</th><th>Value</th><th>P/L</th></tr></thead>
+            <tbody id="holdingsBody"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Orders -->
+    <section id="tab-orders" class="tab hidden">
+      <div class="card">
+        <div class="flex justify-between items-center mb-3">
+          <h3 class="font-semibold">Orders / Transactions</h3>
+          <div>
+            <button onclick="exportOrders()" class="px-3 py-1 bg-indigo-600 text-white rounded">Export CSV</button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table><thead><tr><th>Date</th><th>Stock</th><th>Qty</th><th>Price</th><th>Type</th></tr></thead>
+            <tbody id="ordersBody"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Watchlist -->
+    <section id="tab-watchlist" class="tab hidden">
+      <div class="card">
+        <h3 class="font-semibold mb-3">Watchlist</h3>
+        <ul id="watchlistBody" class="space-y-2"></ul>
+      </div>
+    </section>
+
+    <!-- Admin -->
+    <section id="tab-admin" class="tab hidden">
+      <div class="card">
+        <h3 class="font-semibold mb-3">Admin Leaderboard</h3>
+        <div class="small mb-2">Shows name, email, masked password, balance, portfolio value, orders. Admin can send reset email or impersonate.</div>
+        <div class="overflow-x-auto">
+          <table><thead><tr><th>Name</th><th>Email</th><th>Password (masked)</th><th>Balance</th><th>Portfolio</th><th>Orders</th><th>Actions</th></tr></thead>
+            <tbody id="adminBody"></tbody></table>
+        </div>
+      </div>
+
+      <div id="impersonationCard" class="card hidden mt-4">
+        <div class="flex justify-between">
+          <div>Impersonating: <span id="impersonatedUser"></span></div>
+          <div><button onclick="stopImpersonation()" class="bg-red-600 text-white px-3 py-1 rounded">Stop impersonation</button></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+/* ---------------------------
+  CONFIG
+----------------------------*/
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyC8nRb_Rw4zdj5M0B91J5wwkK43QWFes9w",
+  authDomain: "svvweb-b9d76.firebaseapp.com",
+  projectId: "svvweb-b9d76",
+  storageBucket: "svvweb-b9d76.firebasestorage.app",
+  messagingSenderId: "218077523369",
+  appId: "1:218077523369:web:a4848d4b6a4171a21ba8b8"
+};
+firebase.initializeApp(FIREBASE_CONFIG);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+const COMMON_PASSWORD = "vse2k25";
+const ADMIN_EMAIL = "admin6@vse.com";
+const ADMIN_PASS = "adminvse2k25";
+const TD_KEY = "c933f15065e54a7b9d8908b084d72de1";
+
+let currentUser = null;
+let impersonatedId = null;
+let symbols = [];
+let selectedSymbol = null;
+let liveInterval = 2500;
+let liveHandle = null;
+const priceCache = {};
+
+/* ---------------------------
+  UI helpers
+----------------------------*/
+const $ = id => document.getElementById(id);
+const show = el => el.classList.remove('hidden');
+const hide = el => el.classList.add('hidden');
+const showTab = name => { document.querySelectorAll('.tab').forEach(t=>t.classList.add('hidden')); $('tab-'+name).classList.remove('hidden'); window.scrollTo(0,0); };
+const toFixed = n => ((Math.round((n||0)*100)/100).toFixed(2));
+const escapeHtml = s => String(s || '').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* ---------------------------
+  THEME
+----------------------------*/
+function toggleTheme(){ document.body.classList.toggle('dark'); document.body.classList.toggle('light'); }
+$('themeBtn').addEventListener('click', toggleTheme);
+
+/* ---------------------------
+  COMMON PASS
+----------------------------*/
+function checkCommon(){ const v = $('commonPassword').value.trim(); if(v===COMMON_PASSWORD){ hide($('common-card')); show($('auth-card')); } else alert('Incorrect common password'); }
+
+/* ---------------------------
+  AUTH
+----------------------------*/
+async function signup(){
+  const name = $('signupName').value.trim();
+  const email = $('signupEmail').value.trim();
+  const pass = $('signupPass').value;
+  if(!name||!email||!pass) return alert('Fill fields');
+  try{
+    const res = await auth.createUserWithEmailAndPassword(email, pass);
+    currentUser = res.user;
+    await db.collection('users').doc(currentUser.uid).set({ name, email, balance:50000, portfolio:{}, orders:[], watchlist:[], createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+    await currentUser.updateProfile({ displayName:name });
+    afterAuth();
+  }catch(e){ alert(e.message); }
+}
+async function login(){
+  const email = $('loginEmail').value.trim();
+  const pass = $('loginPass').value;
+  if(!email||!pass) return alert('Fill fields');
+  try{ const res = await auth.signInWithEmailAndPassword(email,pass); currentUser=res.user; afterAuth(); }
+  catch(e){ alert(e.message); }
+}
+function adminQuick(){ currentUser={uid:'admin', email:ADMIN_EMAIL, displayName:'Admin'}; afterAuth(true); }
+
+/* ---------------------------
+  AFTER AUTH / INIT
+----------------------------*/
+async function afterAuth(){
+  hide($('login-screen')); show($('app'));
+  $('uiUser').innerText = currentUser.email||'Admin';
+  await loadSymbolList();
+  if(selectedSymbol) loadTradingViewChart(selectedSymbol);
+  startLiveUpdates();
+  showTab('stocks');
+}
+
+/* ---------------------------
+  LOAD SYMBOLS
+----------------------------*/
+async function loadSymbolList(){
+  try{
+    const res = await axios.get(`https://api.twelvedata.com/symbol_search?exchange=XNSE&apikey=${TD_KEY}`);
+    symbols = Array.isArray(res.data.data)?res.data.data.map(s=>({symbol:(s.symbol||'').toUpperCase(),name:s.name||''})).sort((a,b)=>a.symbol.localeCompare(b.symbol)): [];
+  }catch(e){ console.error('symbols load',e); symbols=[]; }
+}
+
+/* ---------------------------
+  SEARCH UI
+----------------------------*/
+let searchTimer=null;
+function onSearch(){ clearTimeout(searchTimer); searchTimer=setTimeout(renderSearch,120); }
+function renderSearch(){
+  const q = ($('searchInput').value||'').trim().toUpperCase();
+  const out = $('searchResults'); out.innerHTML='';
+  if(!q) return;
+  const matches = symbols.filter(s=>s.symbol.includes(q)||(s.name&&s.name.toUpperCase().includes(q))).slice(0,200);
+  if(matches.length===0){ out.innerHTML='<div class="small p-2">No matches</div>'; return; }
+  for(const m of matches){
+    const div=document.createElement('div'); div.className='search-result';
+    div.innerHTML=`<div><strong>${escapeHtml(m.symbol)}</strong> <div class="small">${escapeHtml(m.name||'')}</div></div><div class="small">NSE</div>`;
+    div.onclick=()=>selectSymbol(m.symbol,m.name);
+    out.appendChild(div);
+  }
+}
+
+/* ---------------------------
+  SELECT SYMBOL & CHART
+----------------------------*/
+function selectSymbol(sym,name){
+  selectedSymbol=sym;
+  $('selectedInfo').innerText=sym+' — '+(name||'');
+  fetchPrice(sym).then(p=> $('lastPrice').innerText = isNaN(p)?'N/A':'₹ '+toFixed(p));
+  loadTradingViewChart(sym);
+}
+
+/* ---------------------------
+  TradingView Widget
+----------------------------*/
+let tvWidget=null;
+function loadTradingViewChart(sym){
+  if(tvWidget) tvWidget.remove();
+  tvWidget=new TradingView.widget({
+    container_id: "chart",
+    autosize:true,
+    symbol: sym+'.NSE',
+    interval: "5",
+    timezone: "Asia/Kolkata",
+    theme: document.body.classList.contains('dark')?'Dark':'Light',
+    style: "1",
+    locale: "en",
+    toolbar_bg: "#f1f3f6",
+    enable_publishing: false,
+    allow_symbol_change: true,
+    hide_side_toolbar: false,
+    studies: ["MASimple@tv-basicstudies"],
+  });
+}
+
+/* ---------------------------
+  FETCH PRICE
+----------------------------*/
+async function fetchPrice(sym){
+  if(!sym) return 0;
+  try{
+    const res = await axios.get(`https://api.twelvedata.com/price?symbol=${sym}.NSE&apikey=${TD_KEY}`);
+    const p = parseFloat(res.data.price||0);
+    priceCache[sym]=p;
+    return p;
+  }catch(e){ console.error('price fetch',e); return 0; }
+}
+
+/* ---------------------------
+  BUY / SELL
+----------------------------*/
+async function buyAction(){
+  if(!selectedSymbol) return alert('Select symbol');
+  const qty=parseInt($('qtyInput').value||0); if(!qty||qty<=0) return alert('Invalid qty');
+  const price = await fetchPrice(selectedSymbol);
+  const userRef = impersonatedId?db.collection('users').doc(impersonatedId): db.collection('users').doc(currentUser.uid);
+  const doc = await userRef.get(); if(!doc.exists) return alert('User not found');
+  const data = doc.data();
+  if(data.balance<qty*price) return alert('Insufficient balance');
+  data.balance-=qty*price;
+  data.portfolio = data.portfolio||{};
+  data.portfolio[selectedSymbol]=(data.portfolio[selectedSymbol]||0)+qty;
+  data.orders = data.orders||[];
+  data.orders.push({date:new Date().toISOString(),symbol:selectedSymbol,qty,price,type:'BUY'});
+  await userRef.update({balance:data.balance,portfolio:data.portfolio,orders:data.orders});
+  $('uiBalance').innerText=toFixed(data.balance);
+  alert(`Bought ${qty} shares of ${selectedSymbol} at ₹${toFixed(price)}`);
+  renderHoldings(data.portfolio,data.orders);
+}
+async function sellAction(){
+  if(!selectedSymbol) return alert('Select symbol');
+  const userRef = impersonatedId?db.collection('users').doc(impersonatedId): db.collection('users').doc(currentUser.uid);
+  const doc = await userRef.get(); if(!doc.exists) return alert('User not found');
+  const data = doc.data(); data.portfolio=data.portfolio||{};
+  const qty = data.portfolio[selectedSymbol]||0; if(!qty) return alert('No shares to sell');
+  const price = await fetchPrice(selectedSymbol);
+  data.balance+=qty*price; data.orders=data.orders||[];
+  data.orders.push({date:new Date().toISOString(),symbol:selectedSymbol,qty,price,type:'SELL'});
+  data.portfolio[selectedSymbol]=0;
+  await userRef.update({balance:data.balance,portfolio:data.portfolio,orders:data.orders});
+  $('uiBalance').innerText=toFixed(data.balance);
+  alert(`Sold ${qty} shares of ${selectedSymbol} at ₹${toFixed(price)}`);
+  renderHoldings(data.portfolio,data.orders);
+}
+
+/* ---------------------------
+  HOLDINGS / ORDERS
+----------------------------*/
+function renderHoldings(portfolio,orders){
+  const tbody=$('holdingsBody'); tbody.innerHTML='';
+  for(const sym in portfolio){
+    const qty=portfolio[sym]; if(qty<=0) continue;
+    const price = priceCache[sym]||0;
+    const value = qty*price;
+    const pl = value; // simplified
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${sym}</td><td>${qty}</td><td>—</td><td>₹${toFixed(price)}</td><td>₹${toFixed(value)}</td><td>₹${toFixed(pl)}</td>`;
+    tbody.appendChild(tr);
+  }
+  const ordersBody=$('ordersBody'); ordersBody.innerHTML='';
+  for(const o of orders||[]){ const tr=document.createElement('tr'); tr.innerHTML=`<td>${o.date}</td><td>${o.symbol}</td><td>${o.qty}</td><td>₹${toFixed(o.price)}</td><td>${o.type}</td>`; ordersBody.appendChild(tr); }
+}
+
+/* ---------------------------
+  WATCHLIST
+----------------------------*/
+function watchAdd(){
+  if(!selectedSymbol) return;
+  const userRef = impersonatedId?db.collection('users').doc(impersonatedId): db.collection('users').doc(currentUser.uid);
+  userRef.get().then(doc=>{ 
+    const data=doc.data(); data.watchlist=data.watchlist||[];
+    if(!data.watchlist.includes(selectedSymbol)) data.watchlist.push(selectedSymbol);
+    userRef.update({watchlist:data.watchlist});
+    renderWatchlist(data.watchlist);
+  });
+}
+function renderWatchlist(wl){ const out=$('watchlistBody'); out.innerHTML=''; for(const s of wl){ const li=document.createElement('li'); li.innerText=s; out.appendChild(li); }}
+
+/* ---------------------------
+  LIVE UPDATES
+----------------------------*/
+function startLiveUpdates(){
+  if(liveHandle) clearInterval(liveHandle);
+  liveHandle=setInterval(async ()=>{
+    if(!selectedSymbol) return;
+    const price=await fetchPrice(selectedSymbol);
+    $('lastPrice').innerText = '₹'+toFixed(price);
+    const userRef = impersonatedId?db.collection('users').doc(impersonatedId): db.collection('users').doc(currentUser.uid);
+    const doc=await userRef.get(); const data=doc.data();
+    $('uiBalance').innerText=toFixed(data.balance);
+    renderHoldings(data.portfolio,data.orders);
+  },liveInterval);
+}
+function changeInterval(){ liveInterval=parseInt($('refreshInterval').value||2500); startLiveUpdates(); }
+
+/* ---------------------------
+  LOGOUT
+----------------------------*/
+function logout(){ auth.signOut(); currentUser=null; location.reload(); }
+
+/* ---------------------------
+  ADMIN / IMPERSONATE
+----------------------------*/
+async function loadAdmin(){
+  if(currentUser.email!==ADMIN_EMAIL) return;
+  const usersSnap=await db.collection('users').get();
+  const tbody=$('adminBody'); tbody.innerHTML='';
+  usersSnap.forEach(doc=>{
+    const d=doc.data();
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${escapeHtml(d.name)}</td><td>${escapeHtml(d.email)}</td><td>******</td><td>₹${toFixed(d.balance)}</td><td>${JSON.stringify(d.portfolio||{})}</td><td>${(d.orders||[]).length}</td><td><button onclick="impersonate('${doc.id}','${escapeHtml(d.name)}')" class="px-2 py-1 bg-blue-600 text-white rounded">Impersonate</button></td>`;
+    tbody.appendChild(tr);
+  });
+}
+function impersonate(uid,name){ impersonatedId=uid; $('impersonationCard').classList.remove('hidden'); $('impersonatedUser').innerText=name; afterAuth(); }
+function stopImpersonation(){ impersonatedId=null; $('impersonationCard').classList.add('hidden'); afterAuth(); }
+
+window.onload=()=>{ auth.onAuthStateChanged(u=>{ if(u){ currentUser=u; afterAuth(); } }); if(currentUser?.email===ADMIN_EMAIL) loadAdmin(); };
+</script>
+</body>
+</html>
